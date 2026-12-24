@@ -71,6 +71,7 @@ public static class ChuvadiReaderServices
         Core<ChuvadiReader.Core.Engine.IViewEngine, ChuvadiReader.Hosting.Engine.EngineViews>(services, life);
         Core<ChuvadiReader.Core.Engine.IJobEngine, ChuvadiReader.Hosting.Engine.EngineJobRunner>(services, life);   // D-202 step 3: a short-lived engine per writing job   // D-202 step 2: Word (Excel next) in the same engine
         Core<TabsService, TabsService>(services, life);
+        Core<ChuvadiReader.Core.Engine.EngineMissingNotice, ChuvadiReader.Core.Engine.EngineMissingNotice>(services, life);   // 22 Dec option B: the bar when the engine is missing
         Core<PdfToolsService, PdfToolsService>(services, life);
         Core<BenchComposer, BenchComposer>(services, life);
         Core<BenchService, BenchService>(services, life);

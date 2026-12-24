@@ -1558,7 +1558,7 @@ public partial class Reader
             return;
         }
 
-        await CopyTextAsync(_viewer.GetAllText(), "Copied all text");
+        await CopyTextAsync(_viewer.GetAllText(), _viewer.CopiedAllMessage);   // D-264 (2)
     }
 
     // ── misc rail actions ────────────────────────────────────────────────

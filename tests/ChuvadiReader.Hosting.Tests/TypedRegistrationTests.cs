@@ -35,6 +35,7 @@ public sealed class TypedRegistrationTests
         "IViewEngine = EngineViews",
         "IJobEngine = EngineJobRunner",
         "TabsService = TabsService",
+        "EngineMissingNotice = EngineMissingNotice",
         "PdfToolsService = PdfToolsService",
         "BenchComposer = BenchComposer",
         "BenchService = BenchService",

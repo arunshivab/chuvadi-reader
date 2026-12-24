@@ -22,7 +22,14 @@ public sealed partial class ProcessParseEngineHost : IParseEngineHost
     }
 
     /// <summary>The engine is beside the app, and CHVD_NO_ENGINE=1 doesn't ask to read in the app instead.</summary>
-    public bool HasEngine => File.Exists(_engine) && System.Environment.GetEnvironmentVariable("CHVD_NO_ENGINE") != "1";
+    public bool HasEngine => File.Exists(_engine) && !InAppByChoice;
+
+    /// <summary>Arun's decision (22 Dec, option B): the app ships its engine and it isn't beside the app, so the Reader
+    /// says once that a damaged file could close Chuvadi. Not when CHVD_NO_ENGINE=1 asks to read in the app (the test
+    /// switch), and not on the portal, where the server's missing engine is the operator's to fix, not the reader's.</summary>
+    public bool EngineMissing => !File.Exists(_engine) && !InAppByChoice && Profile != EngineProfile.Portal;
+
+    private static bool InAppByChoice => System.Environment.GetEnvironmentVariable("CHVD_NO_ENGINE") == "1";
 
     /// <summary>W-13 (D-247 (a)): this host's engine limits and start time; the desktop's by default. The portal
     /// registers its host with <see cref="EngineProfile.Portal"/>.</summary>

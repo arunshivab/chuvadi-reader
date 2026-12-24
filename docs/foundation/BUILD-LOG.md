@@ -1929,3 +1929,162 @@ Checked each against the code as it is now:
   Without the wiring in `RunJob` and `Read`, 4 of the new tests fail; with it, 18 of 18, run three times.
 - **Proof:** both solutions build with 0 warnings. Tests pass twice: Hosting 237, Core 547 of 557 (10 skipped), WebUi 61, Mobile 16.
 - **For Web:** a job's death now reaches `Died` with a fingerprint (and a path when its request named one), so the gateway can keep job refusals as it keeps viewing ones.
+
+### 162. Linux finding 9 (the crash test failed 3 of 32 times on patch 49): Foundation's look, lean B (23 Dec)
+- **The finding (platform/linux fe99991c):** `EngineClientTests.A_crash_ends_only_the_engine_is_noticed_at_once_and_open_files_come_back` failed in 3 of 32 whole host-kit runs on patch 49, and 0 of 24 on patch 48. All three failures were early (the first runs after a build), with none in the 26 runs since. The failing line wasn't caught. Linux's lean is now B (merge and watch), and it asked whether piece 3 can turn the reopen after a crash into a second stop (A).
+- **Can piece 3 cause it? No code path does:**
+  - The test crashes the engine with `SendAsync(TestCrash, …)`, which names no path and no fingerprint. The reopen goes through the `EnginePdfReader` session's own open, which piece 3 doesn't touch.
+  - Piece 3 changed only `EngineViews.Read` (viewers' reads), `EngineJobRunner.RunJob` and the ledger's new by-fingerprint count, and no file is counted for a death without a path or a print. So the reopen can't be refused or counted as a second stop.
+  - The new ledger tests each use their own `EngineLedger`, never `EngineLedger.Shared`, so their deaths can't add to the shared back-off this test runs under.
+  
+  What they do add is load: about ten short engine starts running alongside it in a parallel test class. That fits failures only in the first, cold runs; the likeliest line is the 5 s "noticed" limit or the dying-line check.
+- **Here:** 6 more whole host-kit runs today all pass (237 of 237), making 12 of 12 on patch 49 with the earlier full runs and the PR branch's.
+- **Lean B (merge and watch), with Linux.** If CI or a run catches the failing line, the fix is to judge that line against its own load, as patch 48 piece 2 did for two other tests, not to change the engine.
+
+### 163. Patch 49 opened as PR #43 (23 Dec)
+- **PR:** Arun opened patch 49 as PR #43 (`platform-foundation-49` = 8891b783, on Reader main a14b137), at 03:36Z on 23 Dec.
+- **Checks:**
+  - build & test passes on windows-latest, ubuntu-latest and macos-latest;
+  - the trimmed Release launch passes on linux-x64;
+  - the osx-arm64 launch was cancelled with no runner free, so it has been re-run.
+
+### 164. Patch 50, piece 1: the missing-engine bar (Arun's 22 Dec decision, option B) (24 Dec)
+- **The decision:** Windows' build log records it as Arun's decision of 22 Dec, option B. On 24 Dec Arun said to go with Foundation's leans on the pending questions, which makes it patch 50. When the engine is missing on Windows or Linux, Chuvadi shows a bar once, "Chuvadi's protected reader is missing, so a damaged file could close Chuvadi. Reinstall to fix this.", and carries on reading in the app. (A would have fallen back quietly, and C would have refused to read.) `CHVD_NO_ENGINE=1` stays a test switch and shows no bar.
+- **Contract (Platform, non-breaking):** a new default member `IParseEngineHost.EngineMissing => false`. Hosts without an engine step (Android, Mac, the preview) read in the app by design and say nothing. Every existing host compiles unchanged.
+- **Kit:**
+  - `ProcessParseEngineHost.EngineMissing` is true when the engine isn't beside the app, unless `CHVD_NO_ENGINE=1` is set or the profile is the portal's. On the portal, a missing engine on the server is the operator's problem to fix, not something to tell the person reading.
+  - `HasEngine` is unchanged.
+- **Core:** the new `EngineMissingNotice` is registered with the app's state, so there is one per app. The first document shown after start claims the bar; other tabs never carry it. Hiding it ends it for the run, including in a new window of the same app.
+- **Shared Ui (Reader):**
+  - The bar floats at the top of the page (`.rengine-missing`, role=alert) with the warn border and a hide button. It shows on every document kind, PDF and view-only alike, on the desktop and the phone/tablet shells.
+  - When both bars show, the signature banner moves below it.
+- **Leans taken on the details** (all easy to change if Arun prefers otherwise):
+  - "Once" means once per run, on the first document. It does not mean once ever, because a missing engine is a broken install, so it should come back at the next start until it's fixed.
+  - The bar floats over the page rather than pushing the page down.
+- **Tests (`EngineMissingNoticeTests`, 7):**
+  - a desktop host with no engine beside it says it's missing;
+  - the portal profile never does;
+  - `NoParseEngineHost` shows no bar;
+  - the first tab only, which keeps it on every render;
+  - hidden stays hidden;
+  - no bar with the engine there;
+  - one notice per app from the kit.
+  
+  `TypedRegistrationTests` lists the new service after `TabsService` (its guard caught the new registration, as intended).
+- **Proof (`tools/PixelProof/engine-missing-bar.js`, preview with `CHVD_PREVIEW_ENGINE` set to an empty folder):**
+  - Desktop 1280×800, 9 of 9 checks:
+    - the bar says Arun's words, is announced and fits the window;
+    - the file still reads, in the app;
+    - the other tab has no bar, and back on the first it's still there;
+    - hiding removes it, and a new window keeps it hidden.
+  - Phone 412×915, 7 of 7: the same checks, plus the bar using the width.
+  - No bar with no engine host (1 of 1), or with `CHVD_NO_ENGINE=1` (1 of 1).
+  - The first phone run caught the bar squeezed into a tall narrow column (206 px). Fixed with `width: max-content`; it now spans 388 of 412 px.
+- **Build:** both solutions build with 0 warnings. Tests: Hosting 244 of 244, Core 547 of 557 (10 skipped).
+- **For Linux:** `LinuxParseEngineHost` wraps the kit's host, so it needs one forwarding line, `public bool EngineMissing => _inner.EngineMissing;`. Without it the bar never shows on Linux (the safe side).
+- **For Web:** nothing to do. The portal registers its host with `EngineProfile.Portal`, which never shows the bar.
+- **For the coordinator:** this changes the shared Ui (a new bar in the Reader) and needs the one Linux line above.
+
+### 165. Patch 50, piece 1 follow-up: the two bars in one column (Mobile UI's heads-up); Linux finding 10, lean A (24 Dec)
+- **Mobile UI's heads-up (platform/mobile-ui 80352cff):** on a 412 px phone the missing-engine message wraps to three lines (about 70 px), so `.rsigbanner.below-engine { top: 64px }` would overlap it on a signed file. Mobile UI was right.
+- **Fix:** when the missing-engine bar shows, it and the signature banner stand in one column (`.rtopbars`: absolute, top centre, flex column, 8 px gap). The second bar follows the first at whatever height it wraps to. `below-engine` is gone.
+- **Without the bar** the signature banner's markup and place are exactly as before, so Mobile UI's phone rules for `.rsigbanner` still apply.
+- **Mobile UI's 45 px tap box on `.rrecover-x`** (mobile.css) covers this bar's Hide on touch too. That change is theirs and lands with their merge; nothing changes here.
+- **Proof (`engine-missing-bar.js signed`, with the signed fixture F08 opened by `CHVD_OPEN`):**
+  - Phone 4/4 and desktop 4/4:
+    - both bars show;
+    - the signature banner sits 8 px below the bar (phone: bar 66–141, banner 149–181) and fits the window;
+    - hiding the bar moves the banner up to exactly where the bar was (66 / 50).
+  - The signed file without the bar: no wrapper, and the banner is absolute at 50 px, as before.
+  - The earlier runs still pass: desktop 9/9, phone 7/7, no bar 1/1.
+  - One proof threshold was wrong on the first run (it measured from the window, not the page area) and was fixed in the proof, not the app.
+- **Linux finding 10 (platform/linux 3efd4862):**
+  - Linux measured on a scratch build: with the engine deleted, there is no bar on Linux until `LinuxParseEngineHost` passes `EngineMissing` on, and with that line the bar shows.
+  - Linux's lean is A: it adds the line, a unit test and a UI step when patch 50 merges.
+  - B (dropping the interface default so wrapping hosts fail to build) is Foundation's call.
+  - **Foundation's lean: A, with Linux.** B would change the contract for every host: Android, Mac, the portal, the preview and the test hosts would each need a `=> false` line for a member that only matters to the two hosts that ship an engine. Linux's wrapper is the only host that wraps another today, and Linux's step (engine deleted → bar) catches the miss there.
+- **Build:** both solutions build with 0 warnings. WebUi 61/61.
+
+### 166. Patch 50, piece 2: AT-56, empty files and non-PDFs say what they are (lean (a), for Arun's confirmation) (24 Dec)
+- **The bug (Android Test AT-56, round 32d):** a 0-byte `empty.pdf` and 40 KB of random bytes both got the truncated-PDF page, "This PDF is damaged… Chuvadi can try to rebuild it", with **Try to repair (new copy)**. Neither can be rebuilt, so the words and the button promised something that can't happen. It's shared Ui, so the desktop showed the same page.
+- **Options (Android Test's):**
+  - (a) tell the three cases apart;
+  - (b) word one page for all three and offer repair only for PDF-looking files;
+  - (c) leave it.
+- **Taken: (a), Android Test's lean and Foundation's.** The words are true and no button is a dead end. This is a behaviour change, so it waits for Arun's confirmation. It's on platform/foundation only, nothing is in a PR yet, and it's one commit to take back if he prefers (b) or (c).
+- **Core (TabsService):**
+  - On the pool thread, next to `FileStamp.Of` (B-24: the file is touched only there), the open reads at most 1 KB: `FileShapeOf` gives Empty (0 bytes), NotPdf (no `%PDF-` in the first 1024 bytes, the room readers allow for junk before the header) or Pdf.
+  - This is used only when the open fails. A PDF that opens never looks at it, and a file it can't read counts as Pdf, so the open's own answer stands.
+  - A parse or corruption failure on an Empty or NotPdf file says `This file is empty` / `This isn't a PDF` with Close this tab and Open another. There's no repair, and the library's text stays under Details.
+  - The generic failure says the same for those two shapes.
+  - Damaged PDFs keep today's page with Try to repair.
+- **Tests (`DamagedPdfTabTests`, now 10):**
+  - Foundation's own B-11 test `An_empty_file_is_reported_as_damaged` becomes `An_empty_file_says_it_is_empty_not_damaged`. This is the behaviour change, named.
+  - New: random bytes say not a PDF; a truncated PDF is still damaged with repair; the file shape over empty, plain text, a header at 0, and a header after junk; a header past 1 KB counts as not a PDF; an unreadable path counts as Pdf.
+- **Proof (`tools/PixelProof/at56-not-a-pdf.js`, preview with `CHVD_OPEN` of the three files):** 9/9.
+  - empty.pdf says "This file is empty" with no repair;
+  - not-a-pdf.pdf says "This isn't a PDF" with no repair;
+  - truncated.pdf says "This PDF is damaged" with Try to repair.
+  - Close this tab is on all three.
+- **Build:** both solutions build with 0 warnings. Tests: Core 555/565 (10 skipped) twice, Hosting 244/244.
+- **For Android Test:** R-01 can be re-run against platform/foundation now, or after patch 50 merges.
+
+### 167. Reader main b3edb68 (patch 49, D-261) merged in (25 Dec)
+- The Reader coordinator said at 00:56 IST that patch 49 (PR #43, platform-foundation-49 = 8891b783) is merged into Reader main as b3edb68, with all five checks green. Take it the usual way; Linux finding 9 stays on watch.
+- It came in with a plain `git merge --no-ff reader/main`. The only conflict was this log: main's copy holds no line that ours lacks, so ours was kept. TabsService.cs and Reader.razor merged on their own with patch 50's pieces 1 and 2.
+- After the merge: both solutions build with 0 warnings. Tests: Core 555/565 (10 skipped), Hosting 244/244, WebUi 61/61.
+
+### 168. D-262: AT-56 (a) confirmed; the two new pages offer only Close (25 Dec)
+- **The decision:** the Reader coordinator wrote at 02:55 IST that Arun chose AT-56 (a), D-262. An empty file says "This file is empty" and a file with no %PDF header says "This isn't a PDF", **both with only Close**. Damaged PDFs keep today's page. Piece 2 (d00c8ffc) stands as built.
+- **One gap against the decision's words, now closed:** d00c8ffc showed those two on the generic error page, which also carries the open-another button ("Open another" / "Fetch…"). Linux noted it on 24 Dec without calling it a finding. D-262 says only Close, so Reader.razor now leaves that button off when `tab.Error` is `EmptyFile` or `NotAPdf`. Every other error keeps both buttons, and damaged PDFs keep Try to repair and Close.
+- **Proof (`tools/PixelProof/at56-not-a-pdf.js`, with a new "only Close" check):** 11/11.
+  - empty.pdf and not-a-pdf.pdf each show the one button ["Close this tab"].
+  - truncated.pdf shows ["Try to repair (new copy)", "Close this tab"].
+- **Build:** both solutions build with 0 warnings. WebUi 61/61.
+
+### 169. Patch 50, pieces 3 and 4: D-263 (1), a reload's engine is no death; D-263 (2), Measure's words (25 Dec)
+**Piece 3: Web's reload finding (D-263 (1)).**
+- **What Web saw:** with patch 49, an ordinary page reload sometimes logged "Engine stopped (stopped)", 4 of 29 runs against 0 of 15 before. The death carried `large-format.pdf`'s fingerprint, so two in a sign-in would refuse a good file. The kit's own ledger also refuses after two in one process, on every platform.
+- **Root cause (shared, `EngineConnection`):** the portal's Reader services live per connection (`AppStateLifetime.PerConnection`). A reload ends the old connection's scope, and its `EnginePdfReader` disposes its `EngineConnection`. `Dispose` didn't wait for the request in the engine: it sent Quit and killed the process. The request still in the engine (a page of the large-format file being drawn) then saw its engine gone and took the death path: `Stops++`, `NoteDeath(…, path)` (counted against the file, Died event, back-off), a replacement started, and `EngineStoppedException`.
+  - So an engine **ended on purpose by its owner** was counted as a crash.
+  - PDF requests carried their path before patch 49 too. Patch 49 made the race more likely, not possible: a request in flight at the old scope's end is what patch 49's reload timing makes more frequent.
+- **Fix (7 lines):** `_disposed` is volatile and set before the kill. A request whose engine went while `_disposed` is set ends as `OperationCanceledException` ("closed with its owner"), with no count against the file, no Died event, no back-off and no replacement.
+  - A real crash, a time-out or a memory stop is unchanged, because those happen with `_disposed` false.
+  - The desktop gains the same at app close.
+- **Tests (`EngineEndedOnPurposeTests`, 4, against the real engine program):**
+  - an engine ended by its owner mid-request is no death (view and tool engines): not `EngineStoppedException`, no stops, no Died, not refused;
+  - twice ended on purpose, a good file with a fingerprint still opens, not refused;
+  - real crashes still count, and two refuse the file.
+  - **Before the fix, 3 of 4 fail**, including the good file refused after two. After it, 4 of 4, three runs.
+- **On the portal (Web's own recipe `tests/web-e2e/reload.py`, on a scratch merge of Web d56ea67f + Reader main b3edb68, not pushed, headless Chromium):**
+  - **Quiet machine:** patch 49 gave 0 deaths in 38 runs, so the race is rare here.
+  - **Three busy loops on two cores (Web's runs were on a busier machine):** patch 49 gave 10 deaths in 24 runs. **With the fix: 0 deaths in 40 runs.**
+  - In 2 of the 40 fixed runs, one check, "the old connection's page image is freed", still got 200 when its 20 s wait ran out under that load. 0 of 24 on patch 49 failed that check.
+  - The fix doesn't touch closing or images (`TabsService.Dispose` → `Release` closes sessions as before). The portal log of that run shows the gateway itself straining ("Worker … didn't answer: Error while copying content to a stream"), so it reads as load. It's flagged for Web to confirm with its recipe on its own machine.
+- **For Web:** take patch 50 and re-run `reload.py`. Patch 49 can then go to the portal (D-263 (1)'s hold).
+
+**Piece 4: Measure's words (D-263 (2), Windows Test).**
+- MeasureCard's empty state says "Click two points on the page to measure." instead of "Drag across the page to measure." Dragging is not added. Guard: `MeasureWordsTests`.
+- Windows Test's FYI (area measuring is in code but unreachable) is noted with no decision.
+
+- **Build:** both solutions build with 0 warnings. Tests, twice: Core 555/565 (10 skipped), Hosting 249/249, WebUi 61/61.
+
+### 170. Patch 50, pieces 5 and 6: D-264 (1) Del/Backspace remove the selected mark; D-264 (2) Copy all says hidden parts were copied; (3) design for Arun (25 Dec)
+- **D-264**, from the Reader coordinator at 03:59 IST, covers three shared-Ui items from Windows Test's manual work.
+- **Piece 5, (1) Mark's Del and Backspace:**
+  - reader.js reads Del or Backspace after its text-field guard. Only when a mark is selected (`.mk-layer .sel`) does it call the Reader's new `DeleteSelectedMark`, which removes the selected text box, shape or image with an undo step (`MkSnap`), as the card's Delete does.
+  - With the caret in a text box, Backspace still edits its words.
+  - Tests: `MarkDeleteKeyTests` (2): the key is read after the guard, and the Reader removes with an undo step.
+  - Proof (`tools/PixelProof/mark-delete-key.js`, desktop preview): 9/9.
+    - Delete removes a selected rectangle, Ctrl+Z brings it back, and Backspace removes it too.
+    - In a text box being typed in, Backspace edits "Hello" to "Hell" and the box stays.
+    - Let go of with Escape, the selected box is removed by Delete, and Ctrl+Z brings it back with its words.
+  - **Gap:** the "nothing selected" step didn't get a truly unselected page in the preview (the click landed with a mark still selected). The Reader's own check (`else return`) covers that case in code.
+- **Piece 6, (2) Excel Copy all:**
+  - It still copies everything the file holds.
+  - `WorkbookView.HasHiddenParts` (hidden sheets, rows or columns) makes its message "Copied all text, hidden rows, columns and sheets included". A workbook with nothing hidden says "Copied all text" as before.
+  - `ViewerBase.CopiedAllMessage`, overridden by XlsxView, feeds `CopyAllViewerText`.
+  - Tests: `CopyAllHiddenTests` (2), on layout.xlsx (a hidden row, column and sheets, all in the copied text) and a plain workbook.
+- **(3) Width in Word and Excel:** options and leans are in `docs/coordination/proposals/D-264-3-width-in-word-and-excel.md`: Word W-A (page width on screen, text reflows) and Excel X-A (Narrow fits the sheet to the window, Normal is the file's widths, Wide fits each column to its content). The lean is patch 51 once Arun chooses.
+- **Build:** both solutions build with 0 warnings. Tests: Core 557/567 (10 skipped), Hosting 251/251, WebUi 61/61.
+- **For the coordinator:** a shared Ui change (Mark keys and Copy all's message).

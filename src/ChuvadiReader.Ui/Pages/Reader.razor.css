@@ -858,6 +858,22 @@ details.rempty-sub summary { cursor: pointer; }
     background: #2c3e8c; color: #fff; font-family: var(--chvd-mono); font-size: 11px; white-space: nowrap; pointer-events: none;
 }
 .rsigbanner { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 16; display: flex; align-items: center; gap: 4px; }
+/* Arun's decision (22 Dec, option B): the engine is missing; said once, floating over the top of the page. With the
+   signature banner, the two stand in one column so the second follows the first at any height. */
+.rtopbars {
+    position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 17;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    width: max-content; max-width: min(640px, calc(100% - 24px));
+}
+.rtopbars > .rsigbanner { position: static; transform: none; max-width: 100%; }
+.rengine-missing {
+    display: flex; align-items: center; gap: 10px; max-width: 100%; box-sizing: border-box;
+    padding: 8px 10px 8px 14px; border-radius: 10px;
+    background: var(--chvd-surface-hi); border: var(--chvd-stroke) solid var(--chvd-warn);
+    box-shadow: var(--chvd-shadow-float);
+    font-family: var(--chvd-sans-display); font-size: 13px; color: var(--chvd-ink);
+}
+.rengine-missing-msg { flex: 1; }
 .rsigbanner-x { border: none; background: var(--chvd-surface-hi); color: var(--chvd-ink-muted); border-radius: 50%; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: var(--chvd-shadow-float); }
 .mdrawer .bm-acts { display: flex; gap: 4px; padding: 8px 10px; border-bottom: var(--chvd-stroke) solid var(--chvd-border-soft); flex-wrap: wrap; }
 .mdrawer .bm-tree { flex: 1; min-height: 0; overflow: auto; padding: 6px 0; }

@@ -736,6 +736,32 @@ public sealed class TabsService : IDisposable
     public const string OpenFailed = "This file is damaged or isn't a PDF Chuvadi can read.";
 
     /// <summary>WT-10: a file that can't be read (permissions, in use, a missing drive), for the Reader and the viewers.</summary>
+    /// <summary>AT-56: a 0-byte file. Nothing to rebuild, so no repair is offered.</summary>
+    public const string EmptyFile = "This file is empty";
+
+    /// <summary>AT-56: no "%PDF-" in the first 1024 bytes (the room readers allow for junk before the header).</summary>
+    public const string NotAPdf = "This isn't a PDF";
+
+    internal enum FileShape { Pdf, Empty, NotPdf }
+
+    /// <summary>AT-56: empty, not a PDF, or starts like one. Reads at most 1 KB; anything it can't read counts as a
+    /// PDF, so the open's own answer stands.</summary>
+    internal static FileShape FileShapeOf(string path)
+    {
+        try
+        {
+            using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.None);
+            if (f.Length == 0) return FileShape.Empty;
+            Span<byte> head = stackalloc byte[1024];
+            var n = f.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
+            return head[..n].IndexOf("%PDF-"u8) >= 0 ? FileShape.Pdf : FileShape.NotPdf;
+        }
+        catch
+        {
+            return FileShape.Pdf;
+        }
+    }
+
     public const string CantRead = "Chuvadi couldn't read this file. It may be open in another app, or you may not have permission to read it.";
 
     /// <summary>HO33: notes that <paramref name="tab"/>'s file is being opened now (viewer tabs call this as their
@@ -816,6 +842,7 @@ public sealed class TabsService : IDisposable
         var password = tab.Password;
         var token = cancel.Token;
         FileStamp? stamp = null;
+        var shape = FileShape.Pdf;
         var open = Task.Run(
             async () =>
             {
@@ -825,6 +852,7 @@ public sealed class TabsService : IDisposable
                 }
 
                 stamp = FileStamp.Of(path);
+                shape = FileShapeOf(path);   // AT-56: read on the pool thread too (B-24), used only if the open fails
                 return await _reader.OpenAsync(path, tab.FileName, password, token, transparentBackground: true).ConfigureAwait(false);
             },
             CancellationToken.None);
@@ -880,6 +908,14 @@ public sealed class TabsService : IDisposable
             tab.EngineStopped = ChuvadiReader.Core.Engine.EngineStop.From(ex);
             tab.ErrorDetail = ex.Message;
         }
+        catch (Exception ex) when ((ex is Chuvadi.Pdf.Primitives.PdfParseException or Chuvadi.Pdf.Primitives.PdfCorruptionException)
+                                   && shape != FileShape.Pdf)
+        {
+            // AT-56 (lean (a)): an empty file, or one that doesn't start like a PDF, can't be rebuilt, so it says what
+            // it is and offers no repair.
+            tab.Error = shape == FileShape.Empty ? EmptyFile : NotAPdf;
+            tab.ErrorDetail = ex.Message;
+        }
         catch (Exception ex) when (ex is Chuvadi.Pdf.Primitives.PdfParseException or Chuvadi.Pdf.Primitives.PdfCorruptionException)
         {
             // B-11: the handout's damaged-file state, not the parser's text (kept under Details).
@@ -896,7 +932,8 @@ public sealed class TabsService : IDisposable
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // WT-10 / B-11b: the parser's text (e.g. "Invalid integer '4294965240' at offset 3927…") is detail.
-            tab.Error = OpenFailed;
+            // AT-56: an empty file or one that isn't a PDF says so.
+            tab.Error = shape switch { FileShape.Empty => EmptyFile, FileShape.NotPdf => NotAPdf, _ => OpenFailed };
             tab.ErrorDetail = ex.Message;
         }
         finally

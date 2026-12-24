@@ -39,6 +39,15 @@ public sealed record WorkbookView(IReadOnlyList<SheetView> Sheets)
     [System.Text.Json.Serialization.JsonIgnore]
     public IWorkbookCells? Remote { get; init; }
 
+    /// <summary>D-264 (2): the workbook holds hidden sheets, rows or columns. "Copy all" copies them too (everything the
+    /// file holds), and its message says so.</summary>
+    public bool HasHiddenParts => Sheets.Any(s => s.Hidden || s.HiddenColPx.Count > 0 || s.HiddenRowPx.Count > 0);
+
+    /// <summary>D-264 (2): what "Copy all" says once it has copied.</summary>
+    public string CopiedAllMessage => HasHiddenParts ? CopiedAllWithHidden : "Copied all text";
+
+    public const string CopiedAllWithHidden = "Copied all text, hidden rows, columns and sheets included";
+
     /// <summary>The whole workbook as text, for "Copy all text": each sheet's name (when there are several), then its
     /// rows from its first to its last cell, cells by tabs, each the value the file stores (D-161).</summary>
     public string ToText()

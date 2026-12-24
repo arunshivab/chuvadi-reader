@@ -27,6 +27,7 @@
 @inject ChuvadiReader.Platform.IFileManager FileManager
 @inject ChuvadiReader.Platform.IAppLifecycle Lifecycle
 @inject ChuvadiReader.Platform.IPathLabels PathLabels
+@inject ChuvadiReader.Core.Engine.EngineMissingNotice EngineNotice
 @using ChuvadiReader.Core.Documents
 
 <PageTitle>Chuvadi · Reader</PageTitle>
@@ -366,7 +367,10 @@
                     <button class="rempty-btn" @onclick="() => Tabs.OpenHeldAsync(tab.Id)">Open it anyway</button>
                 }
                 <button class="rempty-btn" @onclick="StopOpening">Close this tab</button>
-                <button class="rempty-btn" @onclick="OpenViaPicker">@OpenAnotherLabel</button>
+                @if (tab.Error is not (TabsService.EmptyFile or TabsService.NotAPdf))   // D-262: those two offer only Close
+                {
+                    <button class="rempty-btn" @onclick="OpenViaPicker">@OpenAnotherLabel</button>
+                }
             </div>
             @if (!string.IsNullOrEmpty(tab.ErrorDetail))
             {
@@ -700,10 +704,37 @@
         </div>
     }
 
-    @if (doc is not null && _sigReport is { HasSignatures: true } sr && _showSigBanner && !_markup)
+    @{
+        // Arun's decision (22 Dec, option B): the engine is missing, so this reads in the app; said once, on the first
+        // document shown after start.
+        var engineMissing = tab is not null && (doc is not null || viewOnly) && EngineNotice.ShowsOn(tab.Id);
+    }
+    @{
+        var sigShows = doc is not null && _sigReport is { HasSignatures: true } && _showSigBanner && !_markup;
+    }
+    @if (engineMissing)
+    {
+        @* Both bars in one column, so the signature banner follows the missing-engine bar at whatever height it wraps to
+           (three lines on a 412 px phone); Mobile UI's heads-up of 24 Dec. *@
+        <div class="rtopbars">
+            <div class="rengine-missing" role="alert">
+                <span class="rrecover-dot">!</span>
+                <span class="rengine-missing-msg">@ChuvadiReader.Core.Engine.EngineMissingNotice.Text</span>
+                <button class="rrecover-x" @onclick="EngineNotice.Hide" title="Hide" aria-label="Hide"><Icon Name="x" Size="13" /></button>
+            </div>
+            @if (sigShows)
+            {
+                <div class="rsigbanner">
+                    <SignatureBanner Signature="@_sigReport!.Signatures[0]" OnDetails='() => OpenCard("signatures")' />
+                    <button class="rsigbanner-x" @onclick="() => _showSigBanner = false" aria-label="Hide"><Icon Name="x" Size="12" /></button>
+                </div>
+            }
+        </div>
+    }
+    else if (sigShows)
     {
         <div class="rsigbanner">
-            <SignatureBanner Signature="@sr.Signatures[0]" OnDetails='() => OpenCard("signatures")' />
+            <SignatureBanner Signature="@_sigReport!.Signatures[0]" OnDetails='() => OpenCard("signatures")' />
             <button class="rsigbanner-x" @onclick="() => _showSigBanner = false" aria-label="Hide"><Icon Name="x" Size="12" /></button>
         </div>
     }
@@ -4534,6 +4565,19 @@
                 stack.Push(keep[i]);
             }
         }
+    }
+
+    /// <summary>D-264 (1): Del or Backspace in Mark removes the selected mark, as its card's Delete does; Ctrl+Z brings
+    /// it back. reader.js sends it only when a mark is selected and the focus isn't in a text box or field.</summary>
+    [JSInvokable]
+    public void DeleteSelectedMark()
+    {
+        if (!_markup) return;
+        if (_selText is not null) { MkSnap(); RemoveSelectedText(); }
+        else if (_selShape is not null) { MkSnap(); RemoveSelectedShape(); }
+        else if (_selImage is not null) { MkSnap(); RemoveSelectedImage(); }
+        else return;
+        StateHasChanged();
     }
 
     [JSInvokable]

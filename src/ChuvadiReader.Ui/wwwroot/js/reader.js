@@ -211,6 +211,14 @@ function bindKeyHandler() {
         }
         if (e.altKey || e.metaKey || e.ctrlKey) return;
 
+        // D-264 (1): Del or Backspace removes the selected mark (Ctrl+Z brings it back). Never from a text box or field:
+        // the checks above already returned for those, so Backspace still edits a text box's words.
+        if ((e.key === 'Delete' || e.key === 'Backspace') && document.querySelector('.mk-layer .sel')) {
+            e.preventDefault();
+            invoke('DeleteSelectedMark');
+            return;
+        }
+
         // Below here are bare navigation keys; don't steal them from focused controls.
         if (tag === 'BUTTON' || tag === 'A' || tag === 'SELECT') return;
 

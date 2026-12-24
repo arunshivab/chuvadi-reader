@@ -97,6 +97,9 @@ public abstract class ViewerBase : ComponentBase, IAsyncDisposable
     /// <summary>Scroll to an outline entry's <see cref="ViewerOutlineEntry.Anchor"/>.</summary>
     public abstract Task ScrollToAnchorAsync(string anchor);
 
+    /// <summary>What "Copy all" says once it has copied (D-264 (2): Excel says when hidden parts were copied too).</summary>
+    public virtual string CopiedAllMessage => "Copied all text";
+
     /// <summary>All text of the document, for "Copy all".</summary>
     public abstract string GetAllText();
 

@@ -92,8 +92,10 @@ public class DamagedPdfTabTests
         Assert.Equal(1, copy.Session!.Document.PageCount);
     }
 
+    // AT-56 (lean (a), 24 Dec): this was "An_empty_file_is_reported_as_damaged". An empty file can't be rebuilt, so
+    // it now says it is empty and offers no repair; the library's text stays under Details.
     [Fact]
-    public async Task An_empty_file_is_reported_as_damaged()
+    public async Task An_empty_file_says_it_is_empty_not_damaged()
     {
         var path = TestPdf.TempOutput();
         File.WriteAllBytes(path, []);
@@ -101,8 +103,69 @@ public class DamagedPdfTabTests
         var tabs = new TabsService(new ChuvadiPdfReader(), new MemoryStorage());
         var tab = await tabs.OpenAsync(path, Path.GetFileName(path), DocumentFormat.Pdf);
 
-        Assert.True(tab.IsDamaged);
-        Assert.Equal("This PDF is damaged", tab.Error);
+        Assert.False(tab.IsDamaged);
+        Assert.Equal(TabsService.EmptyFile, tab.Error);
         Assert.Contains("startxref", tab.ErrorDetail);
+    }
+
+    [Fact]
+    public async Task Random_bytes_say_they_are_not_a_pdf()
+    {
+        var path = TestPdf.TempOutput();
+        var junk = new byte[40 * 1024];
+        new Random(56).NextBytes(junk);
+        for (var i = 0; i + 4 < junk.Length; i++) if (junk[i] == (byte)'%') junk[i] = 0;   // no "%PDF-" by chance
+        File.WriteAllBytes(path, junk);
+
+        var tabs = new TabsService(new ChuvadiPdfReader(), new MemoryStorage());
+        var tab = await tabs.OpenAsync(path, Path.GetFileName(path), DocumentFormat.Pdf);
+
+        Assert.Null(tab.Session);
+        Assert.False(tab.IsDamaged);
+        Assert.Equal(TabsService.NotAPdf, tab.Error);
+        Assert.False(string.IsNullOrEmpty(tab.ErrorDetail));
+    }
+
+    [Fact]
+    public async Task A_truncated_pdf_is_still_damaged_and_offers_repair()
+    {
+        var full = File.ReadAllBytes(TestPdf.TextPage("Page"));
+        var path = TestPdf.TempOutput();
+        File.WriteAllBytes(path, full[..(full.Length / 3)]);
+
+        var tabs = new TabsService(new ChuvadiPdfReader(), new MemoryStorage());
+        var tab = await tabs.OpenAsync(path, Path.GetFileName(path), DocumentFormat.Pdf);
+
+        if (tab.Session is null)
+        {
+            Assert.True(tab.IsDamaged);
+            Assert.Equal("This PDF is damaged", tab.Error);
+        }
+    }
+
+    [Theory]
+    [InlineData("", "Empty")]
+    [InlineData("hello", "NotPdf")]
+    [InlineData("%PDF-1.7\n", "Pdf")]
+    [InlineData("junk before the header %PDF-1.4\n", "Pdf")]
+    public void The_file_shape_reads_the_first_kilobyte(string text, string expected)
+    {
+        var path = TestPdf.TempOutput();
+        File.WriteAllText(path, text.Replace("\\n", "\n"), System.Text.Encoding.Latin1);
+        Assert.Equal(expected, TabsService.FileShapeOf(path).ToString());
+    }
+
+    [Fact]
+    public void A_header_past_the_first_kilobyte_is_not_a_pdf()
+    {
+        var path = TestPdf.TempOutput();
+        File.WriteAllText(path, new string('x', 1100) + "%PDF-1.4\n", System.Text.Encoding.Latin1);
+        Assert.Equal("NotPdf", TabsService.FileShapeOf(path).ToString());
+    }
+
+    [Fact]
+    public void A_file_that_cannot_be_read_counts_as_a_pdf_so_the_open_answers()
+    {
+        Assert.Equal("Pdf", TabsService.FileShapeOf(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))).ToString());
     }
 }

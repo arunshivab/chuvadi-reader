@@ -120,6 +120,11 @@ public interface IParseEngineHost
     /// <summary>W-13 (D-247 (a)): the limits this host's engines run under and when the viewing engine starts. The
     /// desktop's unless the host says otherwise (the portal: <see cref="EngineProfile.Portal"/>).</summary>
     EngineProfile Profile => EngineProfile.Desktop;
+
+    /// <summary>Arun's decision (22 Dec, option B): true when this host ships an engine but it isn't there (a damaged or
+    /// partial install), so files are read in the app and a damaged file could close it. The Reader then says so
+    /// once. False by default: a host without an engine step (Android, Mac) reads in the app by design.</summary>
+    bool EngineMissing => false;
 }
 
 /// <summary>When the viewing engine starts.</summary>

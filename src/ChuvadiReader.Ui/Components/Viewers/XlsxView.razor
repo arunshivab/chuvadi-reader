@@ -660,6 +660,8 @@
 
     /// <summary>Every sheet as tab-separated rows (each cell's stored value, D-161), sheets separated by a
     /// blank line and headed by their name when there is more than one.</summary>
+    public override string CopiedAllMessage => _wb?.CopiedAllMessage ?? base.CopiedAllMessage;   // D-264 (2)
+
     public override string GetAllText() => _wb?.ToText() ?? "";   // D-202 B1: asked of the engine when the cells are there
 
     private void Reindex()

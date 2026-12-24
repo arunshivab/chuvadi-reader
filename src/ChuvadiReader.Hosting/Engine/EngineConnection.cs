@@ -23,7 +23,7 @@ public sealed class EngineConnection : IDisposable
     private IEngineProcess? _process;
     private TaskCompletionSource<string>? _dying;
     private int _generation;
-    private bool _disposed;
+    private volatile bool _disposed;   // D-263: read by a request whose engine its owner ended, so that end is no death
 
     /// <param name="host">Starts the engine processes.</param>
     /// <param name="limits">The limits each engine runs under, and its purpose.</param>
@@ -122,6 +122,11 @@ public sealed class EngineConnection : IDisposable
                 if (answer.Code == EngineWire.Ok) return answer.Payload;
                 throw ToException(EngineWire.Read<ErrorReply>(answer.Payload), fileName, _limits.Purpose == "view");
             }
+
+            // D-263 (1), Web's reload finding: the owner ended this engine (its scope went: a page reload on the portal, the
+            // app closing) while this request was in it. That is no death: nothing is counted against the file (W-17
+            // would refuse a good file after two), no Died event, no back-off, no replacement. The request is cancelled.
+            if (_disposed) throw new OperationCanceledException("The engine was closed with its owner while this request was in it.");
 
             // Past its time, dying, or gone: end it now; the next request starts another.
             // Android's P-14 (run 113): the reason comes from this engine's own last words (its dying line, or "exited"),
